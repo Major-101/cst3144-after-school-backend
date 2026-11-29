@@ -5,6 +5,13 @@ const { getDB } = require('../db');
 const router = express.Router();
 
 /**
+ * Helper to validate 24-character hexadecimal MongoDB ObjectId
+ */
+function isValidObjectId(id) {
+  return ObjectId.isValid(id) && String(new ObjectId(id)) === id;
+}
+
+/**
  * Search Lessons Handler
  * GET /search?q=... or GET /lessons/search?q=...
  * 
@@ -25,7 +32,7 @@ async function searchLessons(req, res, next) {
     // If query is empty or missing, return all lessons from the 'lesson' collection
     if (!query) {
       const lessons = await db.collection('lesson').find({}).toArray();
-      return res.json(lessons);
+      return res.status(200).json(lessons);
     }
 
     // Escape regex special characters to prevent regex injection or syntax errors
@@ -47,7 +54,7 @@ async function searchLessons(req, res, next) {
     const filter = { $or: conditions };
     const matchingLessons = await db.collection('lesson').find(filter).toArray();
 
-    res.json(matchingLessons);
+    res.status(200).json(matchingLessons);
   } catch (err) {
     next(err);
   }
@@ -69,7 +76,39 @@ router.get('/', async (req, res, next) => {
     const db = getDB();
     // find({}) returns a cursor; toArray() fetches all documents into an array
     const lessons = await db.collection('lesson').find({}).toArray();
-    res.json(lessons);
+    res.status(200).json(lessons);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /lessons/:id
+ * Retrieves a single lesson document by its 24-character hexadecimal ObjectId.
+ */
+router.get('/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    // Validate that the ID conforms to a 24-character hexadecimal ObjectId
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({
+        error: 'Bad Request',
+        message: `Invalid lesson ID format: '${id}'. Must be a 24-character hexadecimal string.`
+      });
+    }
+
+    const db = getDB();
+    const lesson = await db.collection('lesson').findOne({ _id: new ObjectId(id) });
+
+    if (!lesson) {
+      return res.status(404).json({
+        error: 'Not Found',
+        message: `Lesson with ID '${id}' does not exist.`
+      });
+    }
+
+    res.status(200).json(lesson);
   } catch (err) {
     next(err);
   }
@@ -81,7 +120,7 @@ router.get('/', async (req, res, next) => {
  * 
  * Key demo features:
  * 1. Validates that ':id' is a valid 24-character hexadecimal MongoDB ObjectId.
- * 2. Allows setting 'space' directly to ANY valid number (not limited to +/-1).
+ * 2. Allows setting 'space' directly to ANY valid non-negative number.
  * 3. Prevents modifying the immutable '_id' field.
  * 4. Returns 404 if no lesson matched the ID.
  */
@@ -90,7 +129,7 @@ router.put('/:id', async (req, res, next) => {
     const { id } = req.params;
 
     // Validate that the ID conforms to a 24-character hexadecimal ObjectId
-    if (!ObjectId.isValid(id) || String(new ObjectId(id)) !== id) {
+    if (!isValidObjectId(id)) {
       return res.status(400).json({
         error: 'Bad Request',
         message: `Invalid lesson ID format: '${id}'. Must be a 24-character hexadecimal string.`
@@ -110,16 +149,28 @@ router.put('/:id', async (req, res, next) => {
       });
     }
 
-    // If 'space' is provided, cast and validate that it is a valid number
+    // If 'space' is provided, cast and validate that it is a valid non-negative number
     if (updates.space !== undefined) {
       const spaceNum = Number(updates.space);
-      if (isNaN(spaceNum)) {
+      if (isNaN(spaceNum) || spaceNum < 0) {
         return res.status(400).json({
           error: 'Bad Request',
-          message: "Field 'space' must be a valid number."
+          message: "Field 'space' must be a valid non-negative number (0 or greater)."
         });
       }
       updates.space = spaceNum;
+    }
+
+    // If 'price' is provided, validate it is non-negative
+    if (updates.price !== undefined) {
+      const priceNum = Number(updates.price);
+      if (isNaN(priceNum) || priceNum < 0) {
+        return res.status(400).json({
+          error: 'Bad Request',
+          message: "Field 'price' must be a valid non-negative number."
+        });
+      }
+      updates.price = priceNum;
     }
 
     const db = getDB();
@@ -137,7 +188,7 @@ router.put('/:id', async (req, res, next) => {
       });
     }
 
-    res.json({
+    res.status(200).json({
       message: 'Lesson updated successfully',
       matchedCount: result.matchedCount,
       modifiedCount: result.modifiedCount
