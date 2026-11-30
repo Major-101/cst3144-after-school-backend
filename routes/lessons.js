@@ -18,8 +18,8 @@ function isValidObjectId(id) {
  * Requirements:
  * 1. Reads 'q' or 'query' from req.query.
  * 2. If query is empty or missing, returns all lessons.
- * 3. Uses case-insensitive $regex matching across 'topic' and 'location'.
- * 4. If query is a valid number, also matches 'price' or 'space'.
+ * 3. Uses case-insensitive regex matching across 'topic', 'location', 'price', and 'space'.
+ * 4. Partial queries like 'ros' return 'Rose Hill' and 'cod' return 'Robotics & Coding'.
  * 5. Returns array of matching lesson documents as JSON.
  */
 async function searchLessons(req, res, next) {
@@ -37,14 +37,33 @@ async function searchLessons(req, res, next) {
 
     // Escape regex special characters to prevent regex injection or syntax errors
     const escapedQuery = query.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+    const regex = new RegExp(escapedQuery, 'i');
 
-    // Case-insensitive regex matching for string fields (topic, location)
+    // Case-insensitive partial matching across topic, location, price, and space
     const conditions = [
-      { topic: { $regex: escapedQuery, $options: 'i' } },
-      { location: { $regex: escapedQuery, $options: 'i' } }
+      { topic: regex },
+      { location: regex },
+      {
+        $expr: {
+          $regexMatch: {
+            input: { $toString: { $ifNull: ['$price', ''] } },
+            regex: escapedQuery,
+            options: 'i'
+          }
+        }
+      },
+      {
+        $expr: {
+          $regexMatch: {
+            input: { $toString: { $ifNull: ['$space', ''] } },
+            regex: escapedQuery,
+            options: 'i'
+          }
+        }
+      }
     ];
 
-    // If query is a valid number, include numeric equality matching for price and space
+    // If query is a valid number, also include direct numeric equality matching
     const num = Number(query);
     if (!isNaN(num)) {
       conditions.push({ price: num });
