@@ -12,6 +12,98 @@ function isValidObjectId(id) {
 }
 
 /**
+ * Calculate spaces purchased for a specific lesson from a single order document,
+ * supporting both detailed `lessons` item arrays and legacy `lessonIds` + `spaces` shapes.
+ */
+function countSpacesForLessonInOrder(order, lessonIdStr) {
+  if (Array.isArray(order.lessons) && order.lessons.length > 0) {
+    const matchedItems = order.lessons.filter(
+      (item) => item && String(item.lessonId || item._id || '') === lessonIdStr
+    );
+    if (matchedItems.length > 0) {
+      return matchedItems.reduce((sum, item) => {
+        const qty = Number(item.quantity ?? item.spaces ?? 1);
+        return sum + (Number.isFinite(qty) && qty > 0 ? qty : 0);
+      }, 0);
+    }
+  }
+
+  if (Array.isArray(order.lessonIds) && order.lessonIds.length > 0) {
+    const occurrences = order.lessonIds.filter((id) => String(id) === lessonIdStr).length;
+    if (occurrences === 0) return 0;
+
+    // Single-lesson order without itemized breakdown uses order.spaces directly
+    if (order.lessonIds.length === 1) {
+      const spacesNum = Number(order.spaces);
+      return Number.isFinite(spacesNum) && spacesNum > 0 ? spacesNum : 1;
+    }
+
+    return occurrences;
+  }
+
+  if (order.lessonId && String(order.lessonId) === lessonIdStr) {
+    const qty = Number(order.spaces ?? order.quantity ?? 1);
+    return Number.isFinite(qty) && qty > 0 ? qty : 0;
+  }
+
+  return 0;
+}
+
+/**
+ * GET /enrolment/:lessonid
+ * Calculates how many spaces/slots have already been purchased for a lesson
+ * across all documents in the 'order' collection.
+ */
+async function getEnrolment(req, res, next) {
+  try {
+    const { lessonid } = req.params;
+
+    if (!lessonid || !isValidObjectId(lessonid)) {
+      return res.status(400).json({
+        error: 'Bad Request',
+        message: `Invalid lesson ID format: '${lessonid}'. Must be a 24-character hexadecimal string.`
+      });
+    }
+
+    const db = getDB();
+    const lessonObjectId = new ObjectId(lessonid);
+    const idVariants = [lessonid, lessonObjectId];
+
+    // Confirm the lesson exists before aggregating enrolment
+    const lesson = await db.collection('lesson').findOne({
+      $or: [{ _id: lessonObjectId }, { _id: lessonid }]
+    });
+
+    if (!lesson) {
+      return res.status(404).json({
+        error: 'Not Found',
+        message: `Lesson with ID '${lessonid}' does not exist.`
+      });
+    }
+
+    const matchingOrders = await db.collection('order').find({
+      $or: [
+        { lessonIds: { $in: idVariants } },
+        { 'lessons.lessonId': { $in: idVariants } },
+        { lessonId: { $in: idVariants } }
+      ]
+    }).toArray();
+
+    const enrolment = matchingOrders.reduce(
+      (total, order) => total + countSpacesForLessonInOrder(order, lessonid),
+      0
+    );
+
+    res.status(200).json({
+      lessonId: lessonid,
+      enrolment
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
  * GET /orders
  * Retrieves all order documents from the 'order' collection.
  * Enables examiners/administrators to review all submitted bookings.
@@ -168,5 +260,8 @@ router.post('/', async (req, res, next) => {
     next(err);
   }
 });
+
+// Attach getEnrolment handler for direct mounting in server.js
+router.getEnrolment = getEnrolment;
 
 module.exports = router;
