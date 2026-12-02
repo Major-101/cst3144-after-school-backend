@@ -44,14 +44,17 @@ app.use('/images', staticImages);
 // 5. Search endpoint - accessible directly at GET /search?q=... and GET /lessons/search?q=...
 app.get('/search', lessonRoutes.searchLessons);
 
-// 6. Enrolment endpoint - returns total purchased spaces for a given lesson
+// 6. Teachers endpoint - returns distinct teachers across all lessons
+app.get('/teachers', lessonRoutes.getTeachers);
+
+// 7. Enrolment endpoint - returns total purchased spaces for a given lesson
 app.get('/enrolment/:lessonid', orderRoutes.getEnrolment);
 
-// 7. Core REST API routes
+// 8. Core REST API routes
 app.use('/lessons', lessonRoutes);
 app.use('/orders', orderRoutes);
 
-// 8. Dedicated Health Check Endpoint (used by Render and uptime monitors)
+// 9. Dedicated Health Check Endpoint (used by Render and uptime monitors)
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'healthy',
@@ -60,7 +63,7 @@ app.get('/health', (req, res) => {
   });
 });
 
-// 9. Default root route (API status & health overview)
+// 10. Default root route (API status & health overview)
 app.get('/', (req, res) => {
   res.status(200).json({
     name: 'CST3144 After-School Classes Backend API',
@@ -72,6 +75,7 @@ app.get('/', (req, res) => {
     endpoints: {
       health: 'GET /health',
       lessons: 'GET /lessons, GET /lessons/:id, PUT /lessons/:id',
+      teachers: 'GET /teachers',
       search: 'GET /search?q=... (or GET /lessons/search?q=...)',
       orders: 'POST /orders',
       enrolment: 'GET /enrolment/:lessonid',
@@ -80,7 +84,7 @@ app.get('/', (req, res) => {
   });
 });
 
-// 10. 404 Fallback for any undefined API routes
+// 11. 404 Fallback for any undefined API routes
 app.use((req, res) => {
   res.status(404).json({
     error: 'Not Found',
@@ -88,7 +92,7 @@ app.use((req, res) => {
   });
 });
 
-// 11. Centralized Error Handling Middleware
+// 12. Centralized Error Handling Middleware
 app.use((err, req, res, next) => {
   console.error('[Server Error]', err.message || err);
   res.status(500).json({
